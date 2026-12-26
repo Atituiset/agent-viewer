@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import path from "path";
 import { registerIpc } from "./ipc";
 import { disposeAll } from "./source-manager";
@@ -9,6 +9,8 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0c10" : "#f6f7f9",
     autoHideMenuBar: true,
     icon: path.join(app.getAppPath(), "build", "icon.png"),
     webPreferences: {
@@ -18,6 +20,8 @@ function createWindow() {
       sandbox: false, // preload 需要 ipcRenderer；contextIsolation 已开
     },
   });
+
+  win.once("ready-to-show", () => win.show());
 
   if (process.env.AGENT_VIEWER_DEV === "1") {
     win.loadURL("http://localhost:3000");

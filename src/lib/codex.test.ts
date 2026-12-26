@@ -75,6 +75,33 @@ describe("codex parser", () => {
     expect(msgs.every((m) => m.source === "codex")).toBe(true);
   });
 
+  it("surfaces codex goal/compaction/abort events", async () => {
+    const GOAL = JSON.stringify({
+      timestamp: "2026-01-01T00:00:02Z",
+      type: "event_msg",
+      payload: { type: "thread_goal_updated", goal: { objective: "ship it", status: "active" } },
+    });
+    const COMPACT = JSON.stringify({
+      timestamp: "2026-01-01T00:00:03Z",
+      type: "event_msg",
+      payload: { type: "context_compacted" },
+    });
+    const ABORT = JSON.stringify({
+      timestamp: "2026-01-01T00:00:04Z",
+      type: "event_msg",
+      payload: { type: "turn_aborted", reason: "user" },
+    });
+    const src = new FakeFileSource().add(
+      ".codex/sessions/rollout-events.jsonl",
+      [L1, GOAL, COMPACT, ABORT, L2].join("\n") + "\n"
+    );
+
+    const msgs = await readCodexSession(src, "rollout-events");
+    expect(msgs.find((m) => m.content.includes("ship it"))?.event).toBe("goal");
+    expect(msgs.find((m) => m.content === "Context compacted")?.event).toBe("compaction");
+    expect(msgs.find((m) => m.content.includes("Turn aborted"))?.event).toBe("error");
+  });
+
   it("handles custom_tool_call with raw string input paired by call_id", async () => {
     const lines = [
       item({ type: "message", role: "user", content: [{ type: "input_text", text: "patch it" }] }),

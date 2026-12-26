@@ -8,7 +8,7 @@ import { discoverSshConfigMachines } from "./ssh-config";
 const CONFIG_DIR_ENV = "AGENT_VIEWER_CONFIG_DIR";
 
 /** 配置目录：默认 ~/.config/agent-viewer，可用环境变量覆盖（测试隔离用）。 */
-function configDir(): string {
+export function configDir(): string {
   return process.env[CONFIG_DIR_ENV] || path.join(os.homedir(), ".config", "agent-viewer");
 }
 
@@ -46,7 +46,7 @@ export function protectSecret(secret: string | undefined): string | undefined {
   }
 }
 
-function unprotectSecret(value: string | undefined): string | undefined {
+export function unprotectSecret(value: string | undefined): string | undefined {
   if (!value || !value.startsWith(ENC_PREFIX)) return value;
   if (!safeStorage?.isEncryptionAvailable()) {
     // 换机器/环境后解不开：返回空，避免把密文当密码发出去。
@@ -72,7 +72,7 @@ function restoreFromDisk(machines: MachineConfig[]): MachineConfig[] {
 }
 
 /** 原子写：先写临时文件再 rename，崩溃不会留下截断的配置文件。 */
-function atomicWrite(file: string, data: string) {
+export function atomicWrite(file: string, data: string) {
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, data);
   fs.renameSync(tmp, file);

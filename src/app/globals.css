@@ -1,34 +1,169 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens. Everything visual resolves through these values, so a theme
+ * change (light mode, accent swap, contrast pass) only edits this block.
+ * `--color-zinc-*` deliberately re-maps Tailwind's neutral scale onto the same
+ * tokens: the existing components express chrome in zinc utilities, and this
+ * keeps them themeable without a 300-line class churn.
+ */
 :root {
-  --background: #0a0a0a;
-  --foreground: #ededed;
-  --sidebar-bg: #111111;
-  --sidebar-border: #222222;
-  --hover-bg: #1a1a1a;
-  --user-bg: #1a2332;
-  --assistant-bg: #1a1a1a;
-  --tool-bg: #1a1a0a;
-  --accent: #3b82f6;
+  /* Base stays "light dark"; the meta hint mirrors a manual override. */
+  color-scheme: light dark;
+
+  --background: #0a0c10;
+  --foreground: #e8eaee;
+
+  --surface: #111419;
+  --surface-2: #161b22;
+  --surface-3: #1c222b;
+  --line: #262c35;
+  --line-strong: #343c48;
+
+  --fg: #e8eaee;
+  --fg-muted: #b6bdc8;
+  --fg-subtle: #a1a1aa;
+
+  --sidebar-bg: #0f1217;
+  --sidebar-border: #20252d;
+  --hover-bg: #171b22;
+  --user-bg: #101d2b;
+  --assistant-bg: #12151a;
+  --tool-bg: #17160f;
+  --accent: #4f8cff;
+  --accent-soft: rgba(79, 140, 255, 0.14);
+  --muted: #8b93a1;
+  --muted-strong: #b6bdc8;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+[data-theme="light"] {
+  --background: #f6f7f9;
+  --foreground: #1b1f24;
+
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e7eaee;
+  --line: #d9dee5;
+  --line-strong: #b9c0cb;
+
+  --fg: #1b1f24;
+  --fg-muted: #4b5563;
+  --fg-subtle: #5f6b7a;
+
+  --sidebar-bg: #fbfbfc;
+  --sidebar-border: #e2e6ec;
+  --hover-bg: #eef1f5;
+  --user-bg: #eaf2ff;
+  --assistant-bg: #ffffff;
+  --tool-bg: #fffaf0;
+  --accent: #2f6fed;
+  --accent-soft: rgba(47, 111, 237, 0.12);
+  --muted: #5f6b7a;
+  --muted-strong: #4b5563;
+}
+
+[data-theme="light"] body {
+  background:
+    radial-gradient(1200px 700px at 15% -10%, rgba(79, 140, 255, 0.1) 0%, transparent 55%),
+    var(--background);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+
+  --color-hover: var(--hover-bg);
+
+  --color-zinc-50: var(--fg);
+  --color-zinc-100: var(--fg);
+  --color-zinc-200: var(--fg);
+  --color-zinc-300: var(--fg);
+  --color-zinc-400: var(--fg-muted);
+  --color-zinc-500: var(--fg-subtle);
+  --color-zinc-600: var(--fg-subtle);
+  --color-zinc-700: var(--line-strong);
+  --color-zinc-800: var(--surface-2);
+  --color-zinc-900: var(--surface);
+  --color-zinc-950: var(--background);
+
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 body {
-  background: var(--background);
+  background:
+    radial-gradient(1200px 700px at 15% -10%, rgba(43, 72, 125, 0.16) 0%, transparent 55%),
+    var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: rgba(79, 140, 255, 0.35);
+  color: #ffffff;
+}
+
+
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button,
+a,
+input,
+summary {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
+/*
+ * Contrast floor for the dark theme.
+ * zinc-700/600/500 text measured ~1.8/2.5/4.2:1 against the near-black
+ * background — zinc-700/600 fail WCAG AA badly, zinc-500 sits just under it.
+ * Keep backgrounds and borders untouched; lift only text utilities to
+ * zinc-400 (#a1a1aa, ~7.5:1) so timestamps, paths, labels and button text
+ * stay legible without flattening the whole palette.
+ */
+.text-zinc-700,
+.text-zinc-600,
+.text-zinc-500 {
+  color: #a1a1aa;
+}
+
+.placeholder-zinc-600::placeholder,
+.placeholder-zinc-500::placeholder {
+  color: #a1a1aa;
+  opacity: 1;
 }
 
 pre code.hljs {
   border-radius: 6px;
   font-size: 13px;
   line-height: 1.5;
+  /* Code keeps the dark syntax theme in both page schemes. */
+  color-scheme: dark;
 }
 
 .tool-call details summary {
@@ -64,16 +199,146 @@ pre code.hljs {
   font-size: 0.875em;
 }
 
+[data-theme="light"] .message-content :not(pre) > code {
+  background: #eef1f5;
+}
+
+/* Dark-theme status text is unreadable on a light surface; darken the hue
+ * while keeping the same class names used across the components. */
+[data-theme="light"] .text-red-300,
+[data-theme="light"] .text-red-400,
+[data-theme="light"] .text-red-500 {
+  color: #b91c1c;
+}
+[data-theme="light"] .text-rose-300,
+[data-theme="light"] .text-rose-400 {
+  color: #be123c;
+}
+[data-theme="light"] .text-green-400,
+[data-theme="light"] .text-green-500,
+[data-theme="light"] .text-emerald-300,
+[data-theme="light"] .text-emerald-400,
+[data-theme="light"] .text-teal-300,
+[data-theme="light"] .text-teal-400 {
+  color: #047857;
+}
+[data-theme="light"] .text-amber-200,
+[data-theme="light"] .text-amber-300,
+[data-theme="light"] .text-amber-400,
+[data-theme="light"] .text-amber-500,
+[data-theme="light"] .text-orange-300,
+[data-theme="light"] .text-orange-400,
+[data-theme="light"] .text-yellow-300,
+[data-theme="light"] .text-yellow-400,
+[data-theme="light"] .text-yellow-500 {
+  color: #b45309;
+}
+[data-theme="light"] .text-blue-300,
+[data-theme="light"] .text-blue-400 {
+  color: #1d4ed8;
+}
+[data-theme="light"] .text-sky-200,
+[data-theme="light"] .text-sky-300,
+[data-theme="light"] .text-sky-400,
+[data-theme="light"] .text-cyan-200,
+[data-theme="light"] .text-cyan-300,
+[data-theme="light"] .text-cyan-400 {
+  color: #0e7490;
+}
+[data-theme="light"] .text-indigo-200,
+[data-theme="light"] .text-indigo-300,
+[data-theme="light"] .text-indigo-400,
+[data-theme="light"] .text-violet-300,
+[data-theme="light"] .text-violet-400,
+[data-theme="light"] .text-purple-300,
+[data-theme="light"] .text-purple-400 {
+  color: #4338ca;
+}
+[data-theme="light"] .text-fuchsia-300,
+[data-theme="light"] .text-fuchsia-400,
+[data-theme="light"] .text-pink-300,
+[data-theme="light"] .text-pink-400 {
+  color: #a21caf;
+}
+[data-theme="light"] .text-slate-300 {
+  color: #475569;
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #71717a transparent;
+}
+
 .scrollbar-thin::-webkit-scrollbar {
-  width: 6px;
+  width: 9px;
+  height: 9px;
 }
 .scrollbar-thin::-webkit-scrollbar-track {
   background: transparent;
 }
 .scrollbar-thin::-webkit-scrollbar-thumb {
-  background: #333;
-  border-radius: 3px;
+  background: #71717a;
+  border-radius: 5px;
 }
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-  background: #555;
+  background: #a1a1aa;
+}
+
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+/* Long transcripts: let the browser skip layout/paint for offscreen steps. */
+.cv-step {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+/* Native <dialog>: the browser owns centering, focus containment, Esc and the
+ * top layer; these rules only style the backdrop and prevent scroll chaining. */
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog[open] {
+  animation: dialog-in 160ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast {
+  animation: toast-in 180ms ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[open],
+  .toast {
+    animation: none;
+  }
 }

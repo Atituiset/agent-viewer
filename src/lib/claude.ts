@@ -2,7 +2,7 @@ import { parseClaudeCodeTranscript } from "agent-session-format";
 import type { DirEntry, FileSource } from "../../electron/fs-source/types";
 import { join } from "../../electron/fs-source/util";
 import type { ClaudeMessage, ConversationMessage, ToolSession } from "./types";
-import { nirToConversation } from "./nir-map";
+import { nirRuntimeMessages, nirToConversation } from "./nir-map";
 
 const ROOT = ".claude/projects";
 
@@ -97,7 +97,7 @@ export async function readClaudeSession(
   const fileRel = join(ROOT, projectPath, `${sessionId}.jsonl`);
   if (!(await source.exists(fileRel))) return [];
 
-  const messages = parseClaudeTranscript(await source.readFile(fileRel), fileRel);
+  const messages = parseClaudeTranscript(await source.readFile(fileRel), { filePath: fileRel });
 
   // Task 工具 spawn 的 subagent 转录在 <sessionId>/subagents/agent-<id>.jsonl，
   // 行格式与主文件相同；agentId 从文件名取，显示名从同名 .meta.json 取。
@@ -115,18 +115,21 @@ export async function readClaudeSession(
       if (!match) continue;
       const agentId = match[1];
       try {
-        const agentLabel = await readAgentLabel(source, join(subagentsDir, `agent-${agentId}.meta.json`), agentId);
+        const meta = await readAgentMeta(source, join(subagentsDir, `agent-${agentId}.meta.json`), agentId);
         // subagent 转录的每一行都带 isSidechain:true，而上游解析器会跳过
         // sidechain 行（那是针对主文件内联 sidechain 的规则）——独立文件场景下
         // 先把标记抹掉再解析。
         const sub = parseClaudeTranscript(
           stripSidechainFlag(await source.readFile(join(subagentsDir, entry.name))),
-          join(subagentsDir, entry.name)
+          {
+            filePath: join(subagentsDir, entry.name),
+            // 每个 subagent 文件独立生成 claude-0/1/2…，必须加前缀，否则与主会话 id 冲突。
+            idPrefix: `agent-${agentId}:`,
+            agent: agentId,
+            agentLabel: meta.label,
+            parentToolCallId: meta.toolUseId,
+          }
         );
-        for (const msg of sub) {
-          msg.agent = agentId;
-          msg.agentLabel = agentLabel;
-        }
         messages.push(...sub);
       } catch {} // 单个 subagent 文件坏了不影响主会话
     }
@@ -154,20 +157,46 @@ function stripSidechainFlag(text: string): string {
     .join("\n");
 }
 
-async function readAgentLabel(source: FileSource, metaRel: string, agentId: string): Promise<string> {
+async function readAgentMeta(
+  source: FileSource,
+  metaRel: string,
+  agentId: string
+): Promise<{ label: string; toolUseId?: string }> {
   try {
-    const meta = JSON.parse(await source.readFile(metaRel)) as { agentType?: unknown; description?: unknown };
+    const meta = JSON.parse(await source.readFile(metaRel)) as {
+      agentType?: unknown;
+      description?: unknown;
+      toolUseId?: unknown;
+    };
     const type = typeof meta.agentType === "string" ? meta.agentType : "";
     const desc = typeof meta.description === "string" ? meta.description : "";
-    if (type && desc) return `${type} · ${desc}`;
-    if (type) return type;
+    const label = type && desc ? `${type} · ${desc}` : type || `agent-${agentId}`;
+    return { label, toolUseId: typeof meta.toolUseId === "string" ? meta.toolUseId : undefined };
   } catch {}
-  return `agent-${agentId}`;
+  return { label: `agent-${agentId}` };
 }
 
-/** 解析单个 jsonl 转录文件（主会话与 subagent 转录格式一致）：包解析出 NIR，再映射成视图模型。 */
-export function parseClaudeTranscript(content: string, filePath?: string): ConversationMessage[] {
-  const nir = parseClaudeCodeTranscript(content, { source: "claude", filePath });
+export interface ClaudeTranscriptOptions {
+  filePath?: string;
+  idPrefix?: string;
+  agent?: string;
+  agentLabel?: string;
+  parentToolCallId?: string;
+}
+
+/** 解析单个 jsonl 转录文件：包解析出 NIR，再映射成视图模型；事件/关联信息由 NIR 提供。 */
+export function parseClaudeTranscript(
+  content: string,
+  opts: ClaudeTranscriptOptions = {}
+): ConversationMessage[] {
+  const nir = parseClaudeCodeTranscript(content, {
+    source: "claude",
+    ...(opts.filePath ? { filePath: opts.filePath } : {}),
+    ...(opts.agent ? { agent: opts.agent } : {}),
+    ...(opts.agentLabel ? { agentLabel: opts.agentLabel } : {}),
+    ...(opts.parentToolCallId ? { parentToolCallId: opts.parentToolCallId } : {}),
+  });
   if (!nir) return [];
-  return nirToConversation(nir, "claude");
+  const prefix = opts.idPrefix ?? "";
+  return [...nirToConversation(nir, "claude", prefix), ...nirRuntimeMessages(nir, "claude", prefix)];
 }

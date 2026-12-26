@@ -30,6 +30,10 @@ triage and fix the issue, and credit you in the release notes if you wish.
   to the renderer process. On systems without a keyring backend (some Linux setups)
   they are stored unencrypted — hardening this path is a known, public area of work.
 - SSH host keys are verified trust-on-first-use (TOFU) since v0.3.0.
+- Optional session-summary API keys are handled only in the main process and use the same
+  `safeStorage` encryption and plaintext fallback as SSH credentials. External summary
+  endpoints require explicit approval because sampled conversation excerpts may contain
+  sensitive code or personal data; thinking, tool input/output and subagents are excluded.
 
 ## Supported Versions
 

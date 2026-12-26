@@ -127,6 +127,40 @@ describe("claude parser", () => {
     expect(msgs[2].toolCalls?.[0]).toMatchObject({ id: "task1", name: "Task" });
     expect(msgs[1]).toMatchObject({ agent: "aaa", agentLabel: "Explore · 调研", content: "调研一下" });
     expect(msgs[3]).toMatchObject({ agent: "aaa", agentLabel: "Explore · 调研", content: "调研结果" });
+    // 主会话与 subagent 文件各自从 claude-0 开始生成 id；合并后必须全局唯一，
+    // 否则 React 列表 key 重复、轨迹卡片会叠在一起。
+    expect(new Set(msgs.map((m) => m.id)).size).toBe(msgs.length);
+  });
+
+  it("marks compaction summaries and surfaces goal/error system events", async () => {
+    const COMPACT = JSON.stringify({
+      type: "user",
+      isCompactSummary: true,
+      message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context." },
+      uuid: "c1",
+      timestamp: "2026-01-01T00:00:02Z",
+    });
+    const AWAY = JSON.stringify({
+      type: "system",
+      subtype: "away_summary",
+      content: "Goal: finish the work",
+      timestamp: "2026-01-01T00:00:03Z",
+    });
+    const API_ERR = JSON.stringify({
+      type: "system",
+      subtype: "api_error",
+      error: { error: { error: { message: "context exceeded" } } },
+      timestamp: "2026-01-01T00:00:04Z",
+    });
+    const src = new FakeFileSource().add(
+      ".claude/projects/-home-user-proj/s1.jsonl",
+      [USER, COMPACT, AWAY, API_ERR].join("\n") + "\n"
+    );
+
+    const msgs = await readClaudeSession(src, "-home-user-proj", "s1");
+    expect(msgs.find((m) => m.content.includes("This session is being continued"))?.event).toBe("compaction");
+    expect(msgs.find((m) => m.content === "Goal: finish the work")?.event).toBe("goal");
+    expect(msgs.find((m) => m.content.includes("API error"))?.event).toBe("error");
   });
 
   it("falls back to agent-<id> label when meta.json is missing or malformed", async () => {

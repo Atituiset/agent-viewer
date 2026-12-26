@@ -45,19 +45,12 @@ export default function ToolCards({ tools, machine, onSelect, error }: Props) {
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {tools.map((tool) => (
-            <div
+            <button
               key={tool.id}
-              role="button"
-              tabIndex={0}
+              type="button"
               aria-label={`${tool.name} — ${tool.sessionCount} ${t("tools.sessions")}`}
-              className="group rounded-xl border border-[var(--sidebar-border)] bg-zinc-900/60 hover:bg-zinc-900/90 transition-all cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="group w-full overflow-hidden rounded-xl border border-[var(--sidebar-border)] bg-[var(--surface)] text-left shadow-sm transition-all hover:bg-[var(--surface-2)] hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
               onClick={() => onSelect(tool)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(tool);
-                }
-              }}
             >
               <div className="p-5">
                 <div className="flex items-start gap-3 mb-3">
@@ -82,7 +75,7 @@ export default function ToolCards({ tools, machine, onSelect, error }: Props) {
                   />
                 </div>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       </div>

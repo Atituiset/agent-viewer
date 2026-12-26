@@ -2,7 +2,7 @@ import { parseCodexRollout } from "agent-session-format";
 import type { FileSource } from "../../electron/fs-source/types";
 import { join } from "../../electron/fs-source/util";
 import type { ConversationMessage, ToolSession } from "./types";
-import { nirToConversation } from "./nir-map";
+import { nirRuntimeMessages, nirToConversation } from "./nir-map";
 
 const ROOT = ".codex/sessions";
 
@@ -142,5 +142,5 @@ export async function readCodexSession(source: FileSource, sessionId: string): P
 export function parseCodexTranscript(content: string, sessionId: string): ConversationMessage[] {
   const nir = parseCodexRollout(content, { source: "codex", id: sessionId });
   if (!nir) return [];
-  return nirToConversation(nir, "codex");
+  return [...nirToConversation(nir, "codex"), ...nirRuntimeMessages(nir, "codex")];
 }

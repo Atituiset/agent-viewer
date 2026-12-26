@@ -46,10 +46,62 @@ describe("parseSshConfig", () => {
     expect(hosts[0].identityFile).toBe("~/k1");
   });
 
-  it("ignores global directives outside any Host block", () => {
-    const hosts = parseSshConfig(["User globaluser", "Host x", "HostName 1.2.3.4"].join("\n"));
+  it("applies global directives as fallbacks, with host blocks taking precedence", () => {
+    const hosts = parseSshConfig(
+      [
+        "User globaluser",
+        "Port 2200",
+        "IdentityFile ~/.ssh/global_key",
+        "Host dev",
+        "  HostName 192.168.1.10",
+        "  User devuser",
+        "",
+        "Host nas",
+        "  HostName nas.local",
+      ].join("\n")
+    );
+    expect(hosts[0]).toMatchObject({
+      name: "dev",
+      user: "devuser",
+      port: 2200,
+      identityFile: "~/.ssh/global_key",
+    });
+    expect(hosts[1]).toMatchObject({ name: "nas", user: "globaluser", port: 2200 });
+  });
+
+  it("treats a literal Host * block as defaults but not conditional wildcards", () => {
+    const hosts = parseSshConfig(
+      [
+        "Host *.internal",
+        "  User internal",
+        "  IdentityFile ~/.ssh/internal_key",
+        "Host dev",
+        "  HostName 10.0.0.1",
+        "Host *",
+        "  User fallback",
+        "  IdentityFile ~/.ssh/work_key",
+      ].join("\n")
+    );
     expect(hosts).toHaveLength(1);
+    expect(hosts[0]).toMatchObject({
+      name: "dev",
+      user: "fallback",
+      identityFile: "~/.ssh/work_key",
+    });
+  });
+
+  it("stops applying directives after an unevaluable Match block", () => {
+    const hosts = parseSshConfig(
+      ["Host dev", "  HostName 10.0.0.1", "Match host other", "  User matched", "Host nas"].join("\n")
+    );
+    expect(hosts.map((h) => h.name)).toEqual(["dev", "nas"]);
     expect(hosts[0].user).toBeUndefined();
+    expect(hosts[1].user).toBeUndefined();
+  });
+
+  it("strips quotes around IdentityFile paths", () => {
+    const hosts = parseSshConfig('Host dev\n  IdentityFile "~/.ssh/my key"');
+    expect(hosts[0].identityFile).toBe("~/.ssh/my key");
   });
 });
 
@@ -70,5 +122,34 @@ describe("discoverSshConfigMachines", () => {
     expect(machines[0].port).toBe(22);
     expect(machines[0].auto).toBe(true);
     expect(machines[0].user).toBe(os.userInfo().username);
+  });
+
+  it("expands Include globs relative to ~/.ssh", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "av-sshcfg-"));
+    const sshDir = path.join(home, ".ssh");
+    fs.mkdirSync(path.join(sshDir, "config.d"), { recursive: true });
+    fs.writeFileSync(
+      path.join(sshDir, "config"),
+      ["Include config.d/*", "Host local", "  HostName local.example"].join("\n")
+    );
+    fs.writeFileSync(
+      path.join(sshDir, "config.d", "work"),
+      ["Host work-linux", "  HostName 192.168.9.128", "  User zhx", "  IdentityFile ~/.ssh/work_key"].join("\n")
+    );
+    const machines = discoverSshConfigMachines(home);
+    expect(machines.map((m) => m.name)).toEqual(["work-linux", "local"]);
+    expect(machines[0]).toMatchObject({
+      host: "192.168.9.128",
+      user: "zhx",
+      sshKey: "~/.ssh/work_key",
+    });
+  });
+
+  it("does not loop on recursive Includes", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "av-sshcfg-"));
+    const sshDir = path.join(home, ".ssh");
+    fs.mkdirSync(sshDir);
+    fs.writeFileSync(path.join(sshDir, "config"), "Include config\nHost dev\n  HostName 1.2.3.4\n");
+    expect(discoverSshConfigMachines(home).map((m) => m.name)).toEqual(["dev"]);
   });
 });

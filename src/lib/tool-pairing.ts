@@ -23,12 +23,19 @@ export interface ToolVerdict {
   method: "source_is_error" | "source_status" | "derived";
 }
 
+/** 结果消息上携带的额外关系（子代理/协作任务 id）。 */
+export interface ToolLink {
+  spawnedAgentId?: string;
+  spawnedTaskName?: string;
+}
+
 /** 在单个 call 序列内配对。 */
 export function attachToolOutput(
   calls: ToolCall[],
   output: string,
   callId?: string,
-  verdict?: ToolVerdict
+  verdict?: ToolVerdict,
+  link?: ToolLink
 ): boolean {
   for (let i = calls.length - 1; i >= 0; i--) {
     const tc = calls[i];
@@ -40,6 +47,8 @@ export function attachToolOutput(
       tc.verdictMethod = verdict.method;
       if (verdict.errorText) tc.errorText = verdict.errorText;
     }
+    if (link?.spawnedAgentId) tc.spawnedAgentId = link.spawnedAgentId;
+    if (link?.spawnedTaskName) tc.spawnedTaskName = link.spawnedTaskName;
     return true;
   }
   return false;
@@ -50,12 +59,13 @@ export function pairToolOutputInMessages(
   messages: readonly ConversationMessage[],
   output: string,
   callId?: string,
-  verdict?: ToolVerdict
+  verdict?: ToolVerdict,
+  link?: ToolLink
 ): boolean {
   for (let i = messages.length - 1; i >= 0; i--) {
     const calls = messages[i].toolCalls;
     if (!calls) continue;
-    if (attachToolOutput(calls, output, callId, verdict)) return true;
+    if (attachToolOutput(calls, output, callId, verdict, link)) return true;
   }
   return false;
 }

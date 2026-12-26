@@ -2,7 +2,7 @@ import { parseKimiWire } from "agent-session-format";
 import type { DirEntry, FileSource } from "../../electron/fs-source/types";
 import { join } from "../../electron/fs-source/util";
 import type { ConversationMessage, ToolSession } from "./types";
-import { nirToConversation } from "./nir-map";
+import { nirRuntimeMessages, nirToConversation } from "./nir-map";
 
 const ROOT = ".kimi-code/sessions";
 
@@ -31,47 +31,77 @@ interface KimiState {
  */
 export async function listKimiSessions(source: FileSource): Promise<ToolSession[]> {
   if (!(await source.exists(ROOT))) return [];
-  // wd_* 目录间全并行，wd 内 session 目录间全并行（SSH 下每层 readDir 都是一个 RTT）。
-  const perWd = await Promise.all(
-    (await source.readDir(ROOT))
-      .filter((wd) => wd.isDirectory)
-      .map(async (wd): Promise<ToolSession[]> => {
-        const wdRel = join(ROOT, wd.name);
-        let sessionDirs;
-        try {
-          sessionDirs = await source.readDir(wdRel);
-        } catch {
-          return [];
-        }
-        const sessions = await Promise.all(
-          sessionDirs
-            .filter((s) => s.isDirectory)
-            .map(async (sess): Promise<ToolSession | null> => {
-              const sessRel = join(wdRel, sess.name);
-              try {
-                const state = JSON.parse(await source.readFile(join(sessRel, "state.json"))) as KimiState;
-                if (state.archived) return null;
-                const wireRel = join(sessRel, "agents/main/wire.jsonl");
-                // 与 codex 同一口径：jsonl 行数（含事件行），避免为计数解析整个文件。
-                const messageCount = (await source.exists(wireRel)) ? await source.lineCount(wireRel) : 0;
-                return {
-                  id: state.id || sess.name,
-                  title: state.title || state.lastPrompt || "Untitled",
-                  // 与 claude/codex 的 mtime 口径一致：按最后活跃时间排序，
-                  // 长会话一直更新 updatedAt，不会因为创建时间早而沉底。
-                  createdAt: new Date(state.updatedAt || state.createdAt || Date.now()).toISOString(),
-                  messageCount,
-                  project: state.cwd || state.workDir || undefined,
-                };
-              } catch {
-                return null;
-              }
-            })
-        );
-        return sessions.filter((s): s is ToolSession => !!s);
-      })
+  // wd_* 目录间全并行（SSH 下每层 readDir 都是一个 RTT）。
+  const wdEntries = (await source.readDir(ROOT)).filter((wd) => wd.isDirectory);
+  const sessionDirLists = await Promise.all(
+    wdEntries.map(async (wd): Promise<string[]> => {
+      try {
+        return (await source.readDir(join(ROOT, wd.name)))
+          .filter((s) => s.isDirectory)
+          .map((s) => join(ROOT, wd.name, s.name));
+      } catch {
+        return [];
+      }
+    })
   );
-  return perWd.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const sessionDirs = sessionDirLists.flat();
+  if (sessionDirs.length === 0) return [];
+
+  // 批量接口可用（SSH）：全部 state.json + wire 行数压成 2 条命令。
+  // 千级会话时逐会话 3 个 RTT（cat/exists/grep）会是几千个 exec、几分钟起跳。
+  if (source.readFileBatch && source.lineCountBatch) {
+    const [states, counts] = await Promise.all([
+      source.readFileBatch(sessionDirs.map((r) => join(r, "state.json"))),
+      source.lineCountBatch(sessionDirs.map((r) => join(r, "agents/main/wire.jsonl"))),
+    ]);
+    const sessions: ToolSession[] = [];
+    for (const sessRel of sessionDirs) {
+      const raw = states.get(join(sessRel, "state.json"));
+      if (!raw) continue;
+      let state: KimiState;
+      try {
+        state = JSON.parse(raw) as KimiState;
+      } catch {
+        continue;
+      }
+      if (state.archived) continue;
+      const sessName = sessRel.split("/").pop() || sessRel;
+      sessions.push({
+        id: state.id || sessName,
+        title: state.title || state.lastPrompt || "Untitled",
+        // 与 claude/codex 的 mtime 口径一致：按最后活跃时间排序，
+        // 长会话一直更新 updatedAt，不会因为创建时间早而沉底。
+        createdAt: new Date(state.updatedAt || state.createdAt || Date.now()).toISOString(),
+        messageCount: counts.get(join(sessRel, "agents/main/wire.jsonl")) ?? 0,
+        project: state.cwd || state.workDir || undefined,
+      });
+    }
+    return sessions.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  // 回退（local/wsl source 未实现批量）：逐会话三连，目录间全并行。
+  const perSess = await Promise.all(
+    sessionDirs.map(async (sessRel): Promise<ToolSession | null> => {
+      try {
+        const state = JSON.parse(await source.readFile(join(sessRel, "state.json"))) as KimiState;
+        if (state.archived) return null;
+        const wireRel = join(sessRel, "agents/main/wire.jsonl");
+        // 与 codex 同一口径：jsonl 行数（含事件行），避免为计数解析整个文件。
+        const messageCount = (await source.exists(wireRel)) ? await source.lineCount(wireRel) : 0;
+        const sessName = sessRel.split("/").pop() || sessRel;
+        return {
+          id: state.id || sessName,
+          title: state.title || state.lastPrompt || "Untitled",
+          createdAt: new Date(state.updatedAt || state.createdAt || Date.now()).toISOString(),
+          messageCount,
+          project: state.cwd || state.workDir || undefined,
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return perSess.filter((s): s is ToolSession => !!s).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function readKimiSession(source: FileSource, sessionId: string): Promise<ConversationMessage[]> {
@@ -87,7 +117,7 @@ export async function readKimiSession(source: FileSource, sessionId: string): Pr
   } catch {
     agentDirs = [];
   }
-  // main 必须解析；其余 agents/<id>/wire.jsonl 为 subagent 泳道，逐个容错解析（目录间并行）。
+  // main 必须解析；其余 agents/<id>/wire.jsonl 为 subagent 分支，逐个容错解析（目录间并行）。
   const lanes = await Promise.all(
     agentDirs
       .filter((dir) => dir.isDirectory)
@@ -121,11 +151,13 @@ export async function readKimiSession(source: FileSource, sessionId: string): Pr
   return messages;
 }
 
-/** 解析单个 wire.jsonl：包解析出 NIR（filePath 提供 agents/<name> 泳道信息），再映射成视图模型。 */
+/** 解析单个 wire.jsonl：包解析出 NIR（filePath 提供 agents/<name> 分支信息），再映射成视图模型。 */
 function parseWire(wire: string, wireRel: string, agentId: string): ConversationMessage[] {
   const nir = parseKimiWire(wire, { source: "kimi", filePath: wireRel, agent: agentId });
   if (!nir) return [];
-  return nirToConversation(nir, "kimi");
+  // main 与每个 subagent wire 各自生成 kimi-0/1/2…；subagent 必须加前缀避免 id 重复。
+  const prefix = agentId === "main" ? "" : `agent-${agentId}:`;
+  return [...nirToConversation(nir, "kimi", prefix), ...nirRuntimeMessages(nir, "kimi", prefix)];
 }
 
 /** 从 wire 文件取 profile.bind 事件的 profileName（如 "explore"），无则 null。 */

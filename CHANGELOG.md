@@ -7,6 +7,241 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+### Added
+
+- **Optional AI session titles and summaries**: configure a local or explicitly approved external OpenAI-compatible model, generate on session open or manually, and cache the results locally. Generated metadata appears in session cards, search, tabs, the sidebar and the conversation header without modifying original session files.
+- **Summary privacy controls**: external endpoints require separate consent; prompts exclude thinking, tool input/output and subagent messages, and API keys remain in the Electron main process.
+
+## [0.8.21] - 2026-11-13
+
+### Changed
+
+- **Visual polish pass**: richer dark palette with a subtle radial backdrop,
+  consistent surface/elevation tokens, softer cards with hover states, unified
+  focus rings and transitions.
+- **Sidebar hierarchy**: brand header, accent-soft selected rows, wider spacing,
+  count pills, tree guides and clearer session/project hover states.
+- **Conversation header**: restructured into tool / session title / metadata
+  rows (model, session id, path, tokens, cost) with the copy action aligned
+  right, instead of a single dense metadata line.
+- **Cards and inputs**: machine/tool/session/trajectory cards use the shared
+  surface palette; search inputs get a blue focus ring.
+
+## [0.8.20] - 2026-11-13
+
+### Added
+
+- **Runtime panel for LLM handshakes**: system prompts and developer/mode
+  instructions recorded by Claude (`prompt_snapshot`), Kimi (`profile.bind` +
+  `llm.request`) and Codex (`base_instructions` / `developer_instructions`) are
+  shown in a separate, collapsed panel above the timeline — not as trajectory
+  steps. Handshake cards show provider/model, prompt/tools hashes and message
+  count, with the full prompt copyable.
+- **Dynamic MCP / Skill events**: first-use MCP tools and skills are listed as
+  runtime events (`MCP registered`, `Skill discovered`); Kimi tool snapshots
+  also surface newly added tools. They stay out of the main trajectory and its
+  filters.
+
+## [0.8.19] - 2026-11-13
+
+### Fixed
+
+- **Conversation bottom was clipped**: the flex height chain lacked `min-h-0`,
+  so the trajectory scroll area grew taller than the window and its last rows
+  were covered. Added `min-h-0` to the main/content/conversation/scroll flex
+  items so the scroll area is exactly the available height.
+- Project directory headings in the right-hand session list preserve their
+  original casing (previously the uppercase heading style turned
+  `/workspace/...` into `/WORKSPACE/...`).
+
+### Added
+
+- **One-click metadata copy**: project directory nodes copy the full path;
+  session rows/cards and the conversation header copy a plain-text block with
+  title, id, project, created time, message count, model and tool name.
+
+## [0.8.18] - 2026-11-13
+
+### Changed
+
+- **Selecting a project directory updates the main pane**: clicking a project
+  node in the sidebar switches the right side to that directory's sessions
+  (filtered list), highlights the project node and expands it.
+- **Session ids are visible**: sidebar rows, session cards and the conversation
+  metadata header now show the session id (truncated with the full value in the
+  tooltip where space is tight).
+
+## [0.8.17] - 2026-11-13
+
+### Changed
+
+- **Project directory is a sidebar tree level**: sessions are now grouped as
+  machine → tool → project directory → session. Each project node shows the
+  shortened path and session count; the selected session's project expands
+  automatically and project nodes can be collapsed manually.
+
+## [0.8.16] - 2026-11-13
+
+### Fixed
+
+- **Project folder path is visible again**: sidebar session rows show the
+  session's `project`/`directory`, and the conversation metadata header falls
+  back to `project` when the source does not provide `directory` (Kimi reports
+  the cwd as `project`).
+
+## [0.8.15] - 2026-11-13
+
+### Changed
+
+- **File-tree navigation moved to a left sidebar**: the top breadcrumb is
+  replaced by a persistent tree (machine → tool → session) with the selected
+  path expanded. Add-machine, language and version moved into the sidebar;
+  LIVE/refresh moved into the conversation toolbar.
+
+### Fixed
+
+- **Scrollbar visibility**: the trajectory scrollbar thumb was 6px of `#333` on
+  a near-black track. It is now 9px of zinc-500 with a zinc-400 hover, so the
+  thumb stays visible at the bottom of long sessions.
+
+## [0.8.14] - 2026-11-12
+
+### Fixed
+
+- **Trajectory scrollbar and bottom content**: the measured virtualizer could
+  leave the final steps below its scroll range, produce gaps between rows and
+  make the scrollbar thumb disappear at the bottom. The trajectory now renders
+  in normal document flow, so the scrollbar reflects the real content and every
+  step is reachable (blocks default to collapsed, so the full list stays cheap).
+
+## [0.8.13] - 2026-11-12
+
+### Changed
+
+- **Moved wire-format knowledge into `agent-session-format` 0.10**: NIR now
+  carries `toolKind`, `event`, `parentToolCallId`, `spawnedAgentId` and
+  `spawnedTaskName`, so the viewer no longer keeps its own tool alias table or
+  re-scans Claude/Codex raw rows for compaction/goal/error events.
+- **Codex collaboration messages nest under their spawn**: `agent_message`
+  rows are tagged with the Codex `task_name` and linked to `spawn_agent`, so
+  the inter-agent messages render as a nested subagent communication section.
+  Codex does not persist the child agent's full transcript locally, so this is
+  communication-only, not a full child session like Claude/Kimi.
+
+## [0.8.12] - 2026-11-12
+
+### Added
+
+- **Nested subagent sessions**: a `Task`/`Agent` spawn step now links to the
+  child transcript and expands into a nested timeline — Claude uses
+  `meta.toolUseId`, Kimi uses the `agent_id` in the Agent result. Linked child
+  steps are removed from the top-level timeline and shown inside the spawn
+  card (`Subagent session (N steps)`); unlinked subagents still render as
+  runtime branches. JSONL exports carry a `depth` field and Markdown exports a
+  `Subagent session` section.
+
+## [0.8.11] - 2026-11-12
+
+### Added
+
+- **Fuller agent-behavior taxonomy**: trajectory now recognizes delete/list,
+  media, ask-user, plan/plan-mode, goal, task bookkeeping, memory, workflow/cron,
+  agent-control (spawn/wait/send/interrupt), and structured-output tools, with
+  aliases for Claude Code, Kimi, and Codex names.
+- **Runtime events as first-class steps**: compaction, goal, permission, system
+  and error events now render as their own badges, get counted in the kind
+  filters, and are included in JSONL/Markdown export. Claude compaction
+  (`isCompactSummary`), Claude goal/error system rows, and Codex
+  `thread_goal_updated` / `context_compacted` / `turn_aborted` are recognized
+  precisely; other formats fall back to conservative system-message heuristics.
+
+## [0.8.10] - 2026-11-12
+
+### Changed
+
+- **Density toggle removed**: every trajectory block now starts collapsed and
+  shows a one-line summary — message text collapses to a 220-char preview,
+  actions show tool + target, groups show `Kind ×N`. A single **Collapse all**
+  button re-collapses messages, action groups and tool details after manual
+  expansion.
+
+## [0.8.9] - 2026-11-12
+
+### Changed
+
+- **Swimlane view removed**; the trajectory is now the single conversation
+  view. Runtime splits are shown inline instead: subagent transcripts render
+  on an indented secondary rail with a `⑂` runtime label, `Task` calls are
+  marked "spawns subagent", and MCP calls are marked "external runtime".
+  Cross-session subagents are not linked yet — only subagent transcripts that
+  belong to the current session appear.
+
+## [0.8.8] - 2026-11-12
+
+### Fixed
+
+- **Readable secondary text on the dark theme**: `text-zinc-700/600/500`
+  measured ~1.8/2.5/4.2:1 against the near-black background, so timestamps,
+  paths, labels, filter chips and the version tag were hard to read. Text
+  utilities and placeholders now floor at zinc-400 (~7.5:1); backgrounds and
+  borders are unchanged, so the visual hierarchy is preserved.
+
+## [0.8.7] - 2026-11-12
+
+### Changed
+
+- **Trajectory is now the default (and only) message view**, alongside the
+  swimlane view; the old waterfall bubble view was removed. Sessions open
+  straight into the behavior timeline.
+- **Every card can copy its content**: messages, individual actions, action
+  groups and every JSON/input/output/error block now have a copy button, backed
+  by Electron's clipboard (not `navigator.clipboard` under `file://`).
+
+### Added
+
+- **JSON preview**: tool input and JSON-shaped output default to an
+  interactive, collapsible tree; switch back to raw text at any time.
+- **Trajectory export**: export the current (filtered) trajectory as JSONL
+  (one event per line, groups flattened) or Markdown (grouped headings with
+  collapsible input/output/error sections) via a native save dialog.
+
+## [0.8.6] - 2026-11-12
+
+### Added
+
+- **Trajectory view**: a third conversation mode that flattens the transcript
+  into one ordered behavior timeline — commands, file reads/edits, searches,
+  web fetches, skills, subagents, MCP calls, todos and unknown tools — instead
+  of hiding every call inside an assistant bubble. Consecutive same-kind,
+  same-lane actions fold into one expandable group (`Command ×3`), failed
+  groups are highlighted, and the toolbar filters by kind or "errors only".
+  Order comes from the transcript; per-call durations are not invented when
+  the source never recorded them.
+
+## [0.8.5] - 2026-11-12
+
+### Added
+
+- **Docker containers as an SSH data source**: dev environments often run
+  inside a container while the SSH host's `$HOME` stays empty. The Add Machine
+  dialog can detect running containers (`docker ps`) and offers them for the
+  user to pick (a name can still be typed manually), plus an optional container
+  user and non-interactive sudo. Every remote read — detection, listing, file
+  reads, remote sqlite — runs through `docker exec <container> sh -c …`, and
+  `$HOME` is resolved inside the container.
+- **Password prompt when SSH authentication fails**: auto-discovered
+  `~/.ssh/config` machines have no stored credential, so a failed key/agent
+  login now opens a password dialog and retries. The password is kept in the
+  main process's memory only for the current run (never written to disk), and
+  keyboard-interactive auth is supported.
+- **`Include` and global defaults in `~/.ssh/config`**: the parser now expands
+  `Include` globs (recursively, loop-safe) and applies global / `Host *`
+  defaults (User, Port, IdentityFile) to concrete hosts, so keys and ports
+  inherited from a shared block are used. `Match` and conditional wildcard
+  blocks remain ignored.
+
 ## [0.8.3] - 2026-11-08
 
 ### Fixed

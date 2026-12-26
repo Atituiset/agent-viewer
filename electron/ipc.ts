@@ -1,4 +1,6 @@
-import { app, ipcMain } from "electron";
+import { app, dialog, ipcMain } from "electron";
+import fs from "fs";
+import path from "path";
 import { loadMachinesCached as loadMachines, addMachine, removeMachine } from "../src/lib/machines";
 import { detectTools, getTool, TOOLS } from "../src/lib/detect";
 import { findCodexSessionFile } from "../src/lib/codex";
@@ -6,12 +8,22 @@ import { join } from "../electron/fs-source/util";
 import type { DetectedTool, MachineConfig } from "../src/lib/types";
 import { getSources, disposeSource } from "./source-manager";
 import { discoverWslMachines, invalidateWslMachinesCache } from "./wsl-machines";
+import { SshFileSource, isAuthError } from "./fs-source/ssh";
+import { setSessionPassword, clearSessionPassword } from "./session-credentials";
+import {
+  applyCachedSummaries,
+  generateSessionSummary,
+  getSummarySettings,
+  saveSummarySettings,
+} from "../src/lib/session-summary";
+import type { ConversationMessage, SessionIdentity, SummarySettingsInput } from "../src/lib/types";
 
 function ok<T>(v: T) {
   return { data: v };
 }
 function err(e: unknown) {
-  return { error: String(e) };
+  // code 是给渲染层的稳定信号：认证失败 → 弹密码框；其余错误照旧只显示文本。
+  return isAuthError(e) ? { error: String(e), code: "auth-required" } : { error: String(e) };
 }
 
 /** 持久化/ssh-config 机器 ∪ 自动发现的 WSL 机器（后者不覆盖已有 id）。 */
@@ -153,9 +165,81 @@ export function registerIpc() {
       return err(e);
     }
   });
+  // 认证失败后的补密码入口。密码只留在主进程内存（见 session-credentials.ts），
+  // 不落盘、不回传渲染层；dispose 旧连接，下一次 detect/list 用新密码重连。
+  ipcMain.handle("machines:setPassword", async (_e, id, password) => {
+    try {
+      if (typeof id !== "string" || typeof password !== "string" || !password) {
+        return err(new Error("invalid password"));
+      }
+      setSessionPassword(id, password);
+      await disposeSource(id);
+      return ok({ ok: true });
+    } catch (e) {
+      return err(e);
+    }
+  });
+
+  // 添加机器时让用户从运行中的容器里选，而不是手输容器名/ID。
+  // 用表单里的凭据建一条临时连接，列完即断开；不会把凭据写盘。
+  ipcMain.handle("machines:listContainers", async (_e, cfg) => {
+    try {
+      if (
+        !cfg ||
+        typeof cfg.host !== "string" ||
+        typeof cfg.user !== "string" ||
+        typeof cfg.port !== "number"
+      ) {
+        return err(new Error("invalid machine config"));
+      }
+      const ssh = new SshFileSource({
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.user,
+        password: typeof cfg.password === "string" ? cfg.password : undefined,
+        privateKey: typeof cfg.sshKey === "string" ? cfg.sshKey : undefined,
+      });
+      try {
+        await ssh.init();
+        return ok(await ssh.listDockerContainers(cfg.containerSudo === true));
+      } finally {
+        await ssh.dispose();
+      }
+    } catch (e) {
+      return err(e);
+    }
+  });
+
+  // 轨迹导出：渲染层生成内容，主进程负责原生保存对话框和落盘。
+  ipcMain.handle("export:save", async (_e, defaultName, content, format) => {
+    try {
+      if (typeof defaultName !== "string" || typeof content !== "string") {
+        return err(new Error("invalid export payload"));
+      }
+      const isJsonl = format === "jsonl";
+      const isHtml = format === "html";
+      const fallback = isJsonl ? "trajectory.jsonl" : isHtml ? "trajectory.html" : "trajectory.md";
+      const safeName = path.basename(defaultName) || fallback;
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        defaultPath: path.join(app.getPath("downloads"), safeName),
+        filters: isJsonl
+          ? [{ name: "JSON Lines", extensions: ["jsonl"] }]
+          : isHtml
+            ? [{ name: "HTML", extensions: ["html"] }]
+            : [{ name: "Markdown", extensions: ["md"] }],
+      });
+      if (canceled || !filePath) return ok({ canceled: true });
+      fs.writeFileSync(filePath, content, "utf-8");
+      return ok({ canceled: false, path: filePath });
+    } catch (e) {
+      return err(e);
+    }
+  });
+
   ipcMain.handle("machines:remove", async (_e, id) => {
     try {
       removeMachine(id);
+      clearSessionPassword(id);
       invalidateWslMachinesCache();
       await disposeSource(id);
       return ok({ ok: true });
@@ -190,7 +274,7 @@ export function registerIpc() {
         merged.push(s);
       }
       merged.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      return ok(merged);
+      return ok(applyCachedSummaries(merged, machineId, toolId));
     } catch (e) {
       return err(e);
     }
@@ -209,6 +293,27 @@ export function registerIpc() {
     }
   });
 
+  ipcMain.handle("summaries:settings:get", async () => ok(getSummarySettings()));
+
+  ipcMain.handle("summaries:settings:save", async (_e, settings: SummarySettingsInput) => {
+    try {
+      return ok(saveSummarySettings(settings));
+    } catch (e) {
+      return err(e);
+    }
+  });
+
+  ipcMain.handle(
+    "summaries:generate",
+    async (_e, identity: SessionIdentity, messages: ConversationMessage[], force?: boolean) => {
+      try {
+        return ok(await generateSessionSummary(identity, messages, { force }));
+      } catch (e) {
+        return err(e);
+      }
+    }
+  );
+
   ipcMain.handle("sessions:read", async (_e, machineId, toolId, sessionId, projectPath) => {
     try {
       const sources = await getSources(await machineById(machineId));
@@ -216,10 +321,18 @@ export function registerIpc() {
       // 先按文件指纹定位到具体的 source；定位不到（opencode sqlite / hermes）逐 source 尝试。
       const located = await locateSource(sources, toolId, sessionId, projectPath);
       if (located) return ok(await tool.readSession(located, sessionId, projectPath));
+      // 定位不到（opencode sqlite / hermes）时逐 source 尝试：读取失败不再吞成空数组——
+      // 空白标签页没有任何线索，把错误抛回渲染层（openTab 已有 error 展示路径）。
+      const errors: unknown[] = [];
       for (const src of sources) {
-        const msgs = await tool.readSession(src, sessionId, projectPath).catch(() => []);
-        if (msgs.length) return ok(msgs);
+        try {
+          const msgs = await tool.readSession(src, sessionId, projectPath);
+          if (msgs.length) return ok(msgs);
+        } catch (e) {
+          errors.push(e);
+        }
       }
+      if (errors.length) throw errors[0];
       return ok([]);
     } catch (e) {
       return err(e);

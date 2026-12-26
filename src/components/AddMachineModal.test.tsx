@@ -52,10 +52,12 @@ describe("AddMachineModal", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("invalid machine config");
   });
 
-  it("aria 属性：dialog/modal/labelledby", () => {
+  it("aria 属性：原生 dialog 由浏览器提供 modal 语义", () => {
     render(<AddMachineModal {...base} />);
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
+    // Native <dialog> already exposes modal semantics; adding these back is an
+    // accessibility anti-pattern.
+    expect(dialog).not.toHaveAttribute("aria-modal");
     expect(dialog).toHaveAttribute("aria-labelledby", "add-machine-title");
   });
 });

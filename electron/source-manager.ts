@@ -3,6 +3,7 @@ import { LocalFileSource } from "./fs-source/local";
 import { SshFileSource } from "./fs-source/ssh";
 import { WslFileSource } from "./fs-source/wsl";
 import type { FileSource } from "./fs-source/types";
+import { getSessionPassword } from "./session-credentials";
 
 const cache = new Map<string, FileSource>();
 const inflight = new Map<string, Promise<FileSource>>();
@@ -26,8 +27,13 @@ export function getSource(machine: MachineConfig): Promise<FileSource> {
         host: machine.host,
         port: machine.port,
         username: machine.user,
-        password: machine.password,
+        // 本次会话里补输的密码优先（用户显式重试覆盖旧值）；
+        // 否则用持久化密码；自动发现机器两者都没有时会走密钥/agent。
+        password: getSessionPassword(machine.id) ?? machine.password,
         privateKey: machine.sshKey,
+        container: machine.container,
+        containerUser: machine.containerUser,
+        containerSudo: machine.containerSudo,
       });
       await ssh.init();
       source = ssh;

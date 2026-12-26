@@ -9,7 +9,7 @@ import { attachToolOutput, pairToolOutputInMessages, type ToolVerdict } from "./
  * - NIR 把每条 text / thinking / tool_use / tool_result 都拆成独立消息，
  *   工具调用与结果靠 toolCallId 关联；
  * - 查看器的 ConversationMessage 是「一个气泡」：content + thinking + toolCalls[]，
- *   工具结果内联进对应 ToolCall.output（ToolCallBlock/SwimlaneView 都按这个渲染）。
+ *   工具结果内联进对应 ToolCall.output（轨迹视图按这个渲染）。
  *
  * 映射规则：
  * - 相邻同 role 同泳道的 NIR 消息合并成一个气泡（text 块用 \n 拼接）；
@@ -17,7 +17,29 @@ import { attachToolOutput, pairToolOutputInMessages, type ToolVerdict } from "./
  *   配不上才落成一个独立的 tool 气泡（不丢数据）；
  * - NIR 消息 id 不下发，这里按顺序生成稳定 id（React key 用）。
  */
-export function nirToConversation(session: NirSession, source: string): ConversationMessage[] {
+/** NIR 的 session-level runtime 事件 → 不进入主轨迹的 ConversationMessage。 */
+export function nirRuntimeMessages(session: NirSession, source: string, idPrefix = ""): ConversationMessage[] {
+  return (session.runtime ?? []).map((event, index) => ({
+    id: `${idPrefix}${source}-runtime-${index}`,
+    role: "system",
+    content: event.text ?? "",
+    timestamp: event.timestamp ?? session.startedAt ?? new Date().toISOString(),
+    source,
+    agent: event.agent ?? undefined,
+    agentLabel: event.agentLabel ?? undefined,
+    runtime: { kind: event.type, detail: event.detail },
+  }));
+}
+
+export function nirToConversation(
+  session: NirSession,
+  source: string,
+  /**
+   * 多文件合并时用来隔离 id：主文件与每个 subagent 文件各自从 `source-0` 开始，
+   * 不传前缀会生成重复 id，React 列表会渲染出重复的 key（表现为卡片重叠）。
+   */
+  idPrefix = ""
+): ConversationMessage[] {
   const out: ConversationMessage[] = [];
   // 当前可继续合并的气泡：role 或泳道一变就封口。
   let cur: ConversationMessage | null = null;
@@ -28,12 +50,14 @@ export function nirToConversation(session: NirSession, source: string): Conversa
 
   const startGroup = (m: NirMessage): ConversationMessage => {
     cur = {
-      id: `${source}-${out.length}`,
+      id: `${idPrefix}${source}-${out.length}`,
       role: m.role as ConversationMessage["role"],
       content: "",
       timestamp: m.timestamp ?? new Date().toISOString(),
       source,
       model: m.model ?? null,
+      event: m.event ?? undefined,
+      parentToolCallId: m.parentToolCallId ?? undefined,
       ...laneProps(m),
     };
     out.push(cur);
@@ -45,7 +69,10 @@ export function nirToConversation(session: NirSession, source: string): Conversa
     !!cur &&
     cur.role === m.role &&
     (cur.agent ?? null) === laneOf(m) &&
-    (cur.model ?? null) === (m.model ?? null);
+    (cur.model ?? null) === (m.model ?? null) &&
+    // 运行时事件是独立事实，不能和相邻消息/另一个事件合并。
+    !cur.event &&
+    !m.event;
 
   for (const m of session.messages) {
     if (m.role === "tool") {
@@ -63,14 +90,18 @@ export function nirToConversation(session: NirSession, source: string): Conversa
           }
         : undefined;
       const group = cur as ConversationMessage | null;
+      const link = {
+        spawnedAgentId: m.spawnedAgentId ?? undefined,
+        spawnedTaskName: m.spawnedTaskName ?? undefined,
+      };
       const paired =
-        (group?.toolCalls ? attachToolOutput(group.toolCalls, output, callId, verdict) : false) ||
-        pairToolOutputInMessages(out, output, callId, verdict);
+        (group?.toolCalls ? attachToolOutput(group.toolCalls, output, callId, verdict, link) : false) ||
+        pairToolOutputInMessages(out, output, callId, verdict, link);
       if (!paired && output) {
         // 配不上的工具结果独立成泡，并封掉当前组合并（防止后面的内容错序合并）。
         cur = null;
         out.push({
-          id: `${source}-${out.length}`,
+          id: `${idPrefix}${source}-${out.length}`,
           role: "tool",
           content: output,
           timestamp: m.timestamp ?? new Date().toISOString(),
@@ -89,6 +120,9 @@ export function nirToConversation(session: NirSession, source: string): Conversa
       const call: ToolCall = {
         id: m.toolCallId ?? undefined,
         name: m.toolName,
+        kind: m.toolKind ?? undefined,
+        spawnedAgentId: m.spawnedAgentId ?? undefined,
+        spawnedTaskName: m.spawnedTaskName ?? undefined,
         input: toInputRecord(m.toolInput),
       };
       group.toolCalls = [...(group.toolCalls ?? []), call];

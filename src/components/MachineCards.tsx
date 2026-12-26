@@ -32,19 +32,15 @@ export default function MachineCards({ machines, onSelect, onRemove }: Props) {
           {machines.map((m) => (
             <div
               key={m.id}
-              role="button"
-              tabIndex={0}
-              aria-label={m.type === "wsl" ? `${m.name} (WSL)` : `${m.name} (${m.user}@${m.host}:${m.port})`}
-              className="group relative rounded-xl border border-[var(--sidebar-border)] bg-zinc-900/60 hover:bg-zinc-900/90 hover:border-zinc-600 transition-all cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              onClick={() => onSelect(m)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(m);
-                }
-              }}
+              className="group relative overflow-hidden rounded-xl border border-[var(--sidebar-border)] bg-[var(--surface)] shadow-sm transition-all hover:bg-[var(--surface-2)] hover:border-line-strong focus-within:ring-2 focus-within:ring-blue-500/60"
             >
-              <div className="p-5">
+              <button
+                type="button"
+                onClick={() => onSelect(m)}
+                aria-label={m.type === "wsl" ? `${m.name} (WSL)` : `${m.name} (${m.user}@${m.host}:${m.port})`}
+                className="absolute inset-0 z-0 rounded-xl focus:outline-none"
+              />
+              <div className="pointer-events-none relative z-10 p-5">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <div className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg ${
@@ -81,7 +77,7 @@ export default function MachineCards({ machines, onSelect, onRemove }: Props) {
               {m.type !== "local" && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onRemove(m.id); }}
-                  className="absolute top-3 right-3 text-zinc-700 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-sm"
+                  className="absolute top-3 right-3 z-20 text-zinc-700 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-sm"
                   title={t("machines.remove")}
                   aria-label={t("machines.remove")}
                 >

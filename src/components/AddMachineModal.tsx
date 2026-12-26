@@ -2,11 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/i18n";
+import type { DockerContainer } from "@/lib/types";
 
 interface Props {
   /** 添加失败时显示的错误（保持弹窗打开）。 */
   error?: string | null;
-  onAdd: (machine: { name: string; host: string; user: string; port: number; authMethod: "sshKey" | "password"; sshKey?: string; password?: string }) => void;
+  onAdd: (machine: {
+    name: string;
+    host: string;
+    user: string;
+    port: number;
+    authMethod: "sshKey" | "password";
+    sshKey?: string;
+    password?: string;
+    container?: string;
+    containerUser?: string;
+    containerSudo?: boolean;
+  }) => void;
   onClose: () => void;
 }
 
@@ -19,24 +31,56 @@ export default function AddMachineModal({ error, onAdd, onClose }: Props) {
   const [authMethod, setAuthMethod] = useState<"sshKey" | "password">("sshKey");
   const [sshKey, setSshKey] = useState("");
   const [password, setPassword] = useState("");
-  const dialogRef = useRef<HTMLDivElement>(null);
+  // 可选：宿主机上没有 agent 数据、真正环境在 Docker 容器里时填容器名。
+  const [container, setContainer] = useState("");
+  const [containerUser, setContainerUser] = useState("");
+  const [containerSudo, setContainerSudo] = useState(false);
+  // 通过宿主机 `docker ps` 拉到的容器列表；null = 还没检测过。
+  const [containers, setContainers] = useState<DockerContainer[] | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  // a11y: 打开时聚焦第一个输入框；Esc 关闭；关闭后焦点归还给触发者。
+  // Native modal: the browser owns focus containment, Esc, the top layer and
+  // returning focus to the trigger. We only mirror its close into React state.
   useEffect(() => {
-    const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.querySelector<HTMLInputElement>("input")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      prevActive?.focus();
-    };
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const handleClose = () => onClose();
+    dialog.addEventListener("close", handleClose);
+    return () => dialog.removeEventListener("close", handleClose);
   }, [onClose]);
+
+  /** 临时用表单里的凭据连上宿主机，列出 docker ps，供用户点选。 */
+  const scanContainers = async () => {
+    if (!host || !user || scanning) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      const r = await window.api.machines.listContainers({
+        host,
+        user,
+        port: parseInt(port) || 22,
+        password: authMethod === "password" && password ? password : undefined,
+        sshKey: authMethod === "sshKey" && sshKey ? sshKey : undefined,
+        containerSudo,
+      });
+      if (r.error) {
+        setScanError(r.error);
+        setContainers([]);
+        return;
+      }
+      const list = r.data || [];
+      setContainers(list);
+      if (list.length === 1) setContainer(list[0].name);
+    } catch (e) {
+      setScanError(String(e));
+      setContainers([]);
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,23 +93,23 @@ export default function AddMachineModal({ error, onAdd, onClose }: Props) {
       authMethod,
       sshKey: authMethod === "sshKey" && sshKey ? sshKey : undefined,
       password: authMethod === "password" && password ? password : undefined,
+      container: container.trim() || undefined,
+      containerUser: container.trim() && containerUser.trim() ? containerUser.trim() : undefined,
+      containerSudo: container.trim() && containerSudo ? true : undefined,
     });
   };
 
   const field =
-    "w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500";
-  const labelCls = "text-xs text-zinc-500 block mb-1";
+    "w-full bg-surface-2 border border-line-strong rounded-lg px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus:outline-none focus:border-blue-500/60";
+  const labelCls = "text-xs text-fg-subtle block mb-1";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-machine-title"
-        className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-full max-w-md"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <dialog
+      ref={dialogRef}
+      closedby="any"
+      aria-labelledby="add-machine-title"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line-strong bg-surface p-6 text-fg"
+    >
         <h2 id="add-machine-title" className="text-lg font-semibold text-zinc-200 mb-4">
           {t("add.title")}
         </h2>
@@ -78,6 +122,7 @@ export default function AddMachineModal({ error, onAdd, onClose }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="my-server"
+              autoFocus
               className={field}
             />
           </div>
@@ -175,17 +220,77 @@ export default function AddMachineModal({ error, onAdd, onClose }: Props) {
               <p className="text-[11px] text-zinc-600 mt-1">{t("add.passwordHint")}</p>
             </div>
           )}
+          <div className="border-t border-zinc-800 pt-3 space-y-3">
+            <p className="text-[11px] text-zinc-600">{t("add.containerHint")}</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="am-container" className="text-xs text-zinc-500">
+                    {t("add.container")}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={scanContainers}
+                    disabled={!host || !user || scanning}
+                    className="text-[11px] px-2 py-0.5 rounded-md border border-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors disabled:opacity-50"
+                  >
+                    {scanning ? t("add.scanning") : t("add.scanContainers")}
+                  </button>
+                </div>
+                <input
+                  id="am-container"
+                  type="text"
+                  list="am-containers"
+                  value={container}
+                  onChange={(e) => setContainer(e.target.value)}
+                  placeholder="dev-container"
+                  className={field}
+                />
+                <datalist id="am-containers">
+                  {containers?.map((c) => (
+                    <option key={c.id} value={c.name}>{`${c.image} (${c.status})`}</option>
+                  ))}
+                </datalist>
+                {containers !== null && containers.length === 0 && !scanError && (
+                  <p className="text-[11px] text-amber-500/80 mt-1">{t("add.noContainers")}</p>
+                )}
+                {scanError && (
+                  <p className="text-[11px] text-red-400 mt-1 break-words">{scanError}</p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="am-container-user" className={labelCls}>{t("add.containerUser")}</label>
+                <input
+                  id="am-container-user"
+                  type="text"
+                  value={containerUser}
+                  onChange={(e) => setContainerUser(e.target.value)}
+                  placeholder={t("add.containerUserPlaceholder")}
+                  className={field}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-zinc-500">
+              <input
+                type="checkbox"
+                checked={containerSudo}
+                onChange={(e) => setContainerSudo(e.target.checked)}
+                className="accent-blue-600"
+              />
+              {t("add.containerSudo")}
+            </label>
+          </div>
           {error && (
             <div role="alert" className="px-3 py-2 rounded-lg border border-red-800/60 bg-red-900/20 text-red-300 text-xs break-words">
               {error}
             </div>
           )}
           <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm text-zinc-500 hover:text-zinc-300 transition-colors"
-            >
+<button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-sm text-fg-subtle hover:text-fg transition-colors"
+              >
               {t("add.cancel")}
             </button>
             <button
@@ -196,7 +301,6 @@ export default function AddMachineModal({ error, onAdd, onClose }: Props) {
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </dialog>
   );
 }

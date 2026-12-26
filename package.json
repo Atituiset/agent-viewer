@@ -1,6 +1,6 @@
 {
   "name": "agent-viewer",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "Local & remote AI agent session viewer (Claude Code / Codex / OpenCode / Gemini / DeepSeek / Hermes / Kimi) — SSH & WSL aware",
   "keywords": [
     "claude-code",
@@ -114,7 +114,7 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.10",
-    "agent-session-format": "^0.8.0",
+    "agent-session-format": "file:vendor/agent-session-format-0.11.0.tgz",
     "better-sqlite3": "^13.0.3",
     "electron-updater": "^6.8.9",
     "next": "16.3.5",

@@ -61,6 +61,16 @@ export class FakeFileSource implements FileSource {
     return b.toString("utf-8");
   }
 
+  /** 与 SSH source 同语义的批量读：缺失文件不出现在 Map 里。 */
+  async readFileBatch(paths: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const p of paths) {
+      const b = this.files.get(this.resolve(p));
+      if (b) out.set(p, b.toString("utf-8"));
+    }
+    return out;
+  }
+
   async readFileBuffer(p: string): Promise<Buffer> {
     const b = this.files.get(this.resolve(p));
     if (!b) throw new Error("not found: " + p);
@@ -83,6 +93,16 @@ export class FakeFileSource implements FileSource {
     const b = this.files.get(this.resolve(p));
     if (!b) throw new Error("not found: " + p);
     return b.toString("utf-8").split("\n").filter((l) => l.trim()).length;
+  }
+
+  /** 与 SSH source 同语义的批量行数：缺失计 0。 */
+  async lineCountBatch(paths: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    for (const p of paths) {
+      const b = this.files.get(this.resolve(p));
+      out.set(p, b ? b.toString("utf-8").split("\n").filter((l) => l.trim()).length : 0);
+    }
+    return out;
   }
 
   /** 测试用：与 LocalFileSource 同语义——home 下（含 .config/.local/share）

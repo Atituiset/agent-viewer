@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { FakeFileSource } from "../../electron/fs-source/fake";
+import type { FileSource } from "../../electron/fs-source/types";
 import { listKimiSessions, readKimiSession } from "./kimi";
 
 const SESS = "session_11111111-2222-3333-4444-555555555555";
@@ -78,6 +79,42 @@ describe("kimi parser", () => {
     expect(sessions[0].createdAt).toBe(new Date(9000).toISOString());
   });
 
+  it("falls back to per-file reads when batch methods are unavailable", async () => {
+    // local/wsl source 未实现批量接口：包一层只暴露基础方法，走逐会话三连的回退路径。
+    const bare = new FakeFileSource()
+      .add(`${BASE}/state.json`, STATE)
+      .add(`${BASE}/agents/main/wire.jsonl`, WIRE);
+    const src: FileSource = {
+      kind: "local",
+      home: bare.home,
+      exists: (p) => bare.exists(p),
+      readDir: (p) => bare.readDir(p),
+      readFile: (p) => bare.readFile(p),
+      readFileBuffer: (p) => bare.readFileBuffer(p),
+      stat: (p) => bare.stat(p),
+      readHead: (p, n) => bare.readHead(p, n),
+      lineCount: (p) => bare.lineCount(p),
+    };
+    const sessions = await listKimiSessions(src);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].id).toBe(SESS);
+    expect(sessions[0].messageCount).toBe(8);
+  });
+
+  it("counts sessions missing state.json or wire.jsonl via the batch path", async () => {
+    // 批量路径：state.json 缺失的会话跳过；wire.jsonl 缺失计 0（与回退路径同语义）。
+    const BARE = "session_cccccccc-0000-0000-0000-000000000000";
+    const WD = ".kimi-code/sessions/wd_proj-a1b2c3d4e5f6";
+    const src = new FakeFileSource()
+      .add(`${WD}/${SESS}/state.json`, STATE)
+      .add(`${WD}/${SESS}/agents/main/wire.jsonl`, WIRE)
+      .add(`${WD}/${BARE}/agents/main/wire.jsonl`, WIRE); // 无 state.json
+    const sessions = await listKimiSessions(src);
+    expect(sessions).toHaveLength(1);
+    // FakeFileSource 实现了批量接口，走到的一定是批量分支。
+    expect(sessions[0].id).toBe(SESS);
+  });
+
   it("reads user messages and accumulates assistant loop events", async () => {
     const src = new FakeFileSource()
       .add(`${BASE}/state.json`, STATE)
@@ -124,6 +161,8 @@ describe("kimi parser", () => {
     const mainMsgs = msgs.filter((m) => !m.agent);
     expect(mainMsgs).toHaveLength(4);
     for (const m of mainMsgs) expect(m.agentLabel).toBeUndefined();
+    // main / subagent wire 分别生成 kimi-* id，合并后必须唯一。
+    expect(new Set(msgs.map((m) => m.id)).size).toBe(msgs.length);
   });
 
   it("skips unreadable subagent wires but keeps main", async () => {

@@ -18,7 +18,7 @@ describe("i18n", () => {
     // 通过翻译一个 sentinel 值探测 key 是否存在：缺失时 translate 会回退 key 原文。
     const enKeys: MsgKey[] = [
       "nav.machines", "nav.addMachine", "nav.loading", "tools.error.sshHint",
-      "sessions.msgs", "msg.toolCallsSummary", "swimlane.user", "add.passwordHint",
+      "sessions.msgs", "msg.toolCallsSummary", "traj.kind.command", "add.passwordHint",
     ];
     for (const k of enKeys) {
       expect(translate("zh", k)).not.toBe(k);
